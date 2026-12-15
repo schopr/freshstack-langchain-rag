@@ -1,19 +1,4 @@
-"""Context-stage experiments: which 8 chunks does the generator see?
 
-Ideas adapted from freshstack-langchain/ in zzp13553046106/rag-retrieval-lab (no licence, so the
-ideas are re-implemented here from scratch, not copied): adjacent passages, rescue slots,
-evidence diversification, one-hop documentation links.
-
-Their scripts insert or reorder at ranks 10-50 and score Coverage@20 / Recall@50. Here every arm is
-re-targeted at the generator's context: the top P chunks of the baseline are protected and the
-remaining 8-P slots are given to each method's candidates. Baseline = hybrid_hyde (BM25 + dense +
-HyDE, RRF k=60), read from results/coderag/lists_*.json (it reproduces the stored top-20 on 102/102).
-
-Retrieval only, offline: no model server, no generation, no judge. Dev split only. All settings are
-fixed before looking at results; every arm is reported. New files only (safeio no-clobber).
-
-    .venv_coderag/bin/python experiments/ctxstage/run_ctxstage.py
-"""
 from __future__ import annotations
 
 import json
@@ -27,14 +12,12 @@ from statistics import mean
 from urllib.parse import unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "coderag"))
+
 from common import (ROOT, dev_queries, load_corpus, paired_diff, query_metrics,  # noqa: E402
                     settings, summarize)
 from safeio import new_path, write_new  # noqa: E402
 from fsrag.index import tokenize  # noqa: E402
 
-OUT = ROOT / "results" / "ctxstage"
-OUT.mkdir(parents=True, exist_ok=True)
 CTX = 8
 KEYS = ["recall@5", "recall@10", "recall@50", "ndcg@10", "coverage@20",
         "context_hit@8", "context_coverage@8"]

@@ -1,4 +1,4 @@
-"""Shared helpers for the code-rag experiment (all new files; nothing in src/ is modified)."""
+"""Shared helpers for the code-chunking experiments (all new files; nothing in src/ is modified)."""
 from __future__ import annotations
 
 import json

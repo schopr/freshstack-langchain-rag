@@ -1,22 +1,4 @@
-"""answer_windows test: does a different excerpt window improve answers? (40 dev questions)
 
-Idea from freshstack-langchain/answer_windows.py in zzp13553046106/rag-retrieval-lab (no licence;
-re-implemented here, not copied). Instead of the 2,000-character window with the most question-term
-hits (fsrag.retrieve.best_window), pick the contiguous run of lines that covers the most *distinct*
-question terms, each term weighted by how rare it is inside the chunk (1 / number of lines that
-contain it) and doubled when it comes from the question title.
-
-Only the excerpt text changes. Chunk IDs, order, prompt (v3-oneshot), model and settings are those of
-run `main` (results/runs/answers_dev_main.jsonl). Window budget stays 2,000 characters (the repo used
-1,100), so selection is tested, not length.
-
-Sample: 40 of the 61 dev questions that have hand labels for `main`, random.Random(0), fixed before
-running. Generation is deterministic (reruns reproduced main on 18/18), so questions whose windows
-come out identical need no new generation: their answer is main's answer.
-
-    python experiments/windows/run_windows.py --dry          # no server: how many windows change
-    python experiments/windows/run_windows.py                # needs the model server on :8080
-"""
 from __future__ import annotations
 
 import argparse
@@ -26,8 +8,6 @@ import re
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "coderag"))
 from common import ROOT, dev_queries, settings  # noqa: E402
 from safeio import new_path  # noqa: E402
 from fsrag.generate import generate_answer  # noqa: E402
