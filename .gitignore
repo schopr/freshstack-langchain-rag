@@ -1,0 +1,33 @@
+.venv/
+.llama/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+.env
+.DS_Store
+
+# downloaded data and built indexes (recreated by `fsrag ingest`)
+data/hf/
+data/hf-home/
+data/index/
+data/cache/
+
+
+README_error_analysis.md
+
+# added 2026-12-15 (git init)
+.venv*/
+.env.*
+!.env.example
+data/index_*/
+data/index_tail/
+*.log
+results/windows/worker/*.tar.gz
+.mypy_cache/
+.ruff_cache/
+
+# all data and results (large / regenerable outputs)
+data/
+results/

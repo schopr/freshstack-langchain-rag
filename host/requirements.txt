@@ -1,0 +1,4 @@
+# Host-side model server (Apple Silicon, macOS 13.5+). Not needed inside Docker.
+mlx==0.29.3
+mlx-lm==0.30.2
+huggingface_hub>=0.30

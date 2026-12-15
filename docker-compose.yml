@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    image: fsrag:latest
+    stdin_open: true
+    tty: true
+    # Values come from .env if present (compose reads it automatically), else these defaults.
+    environment:
+      GEN_MODEL: ${GEN_MODEL:-openai/qwen3-8b}
+      JUDGE_MODEL: ${JUDGE_MODEL:-openai/qwen3-8b}
+      EMBED_MODEL: ${EMBED_MODEL:-openai/qwen3-embedding-0.6b}
+      LLM_API_BASE: ${LLM_API_BASE:-http://host.docker.internal:8080/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-local}
+      CONTEXT_K: ${CONTEXT_K:-8}
+      CHUNK_CHARS: ${CHUNK_CHARS:-2000}
+      USE_HYDE: ${USE_HYDE:-1}
+      RERANK_MODEL: ${RERANK_MODEL:-hosted_vllm/qwen3-reranker-0.6b}
+      USE_RERANK: ${USE_RERANK:-0}
+      RERANK_TOP: ${RERANK_TOP:-30}
+      FUSION: ${FUSION:-rrf}
+      FUSION_ALPHA: ${FUSION_ALPHA:-0.5}
+      VERSION_NOTE: ${VERSION_NOTE:-0}
+      GUARD_UNTRUSTED: ${GUARD_UNTRUSTED:-0}
+      GUARD_REPAIR: ${GUARD_REPAIR:-0}
+      GUARD_GATE: ${GUARD_GATE:-0}
+      GUARD_OVERLAP_MIN: ${GUARD_OVERLAP_MIN:-0}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # Linux; Docker Desktop provides it already
+    volumes:
+      - ./data:/app/data
+      - ./results:/app/results
