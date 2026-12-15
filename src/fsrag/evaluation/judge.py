@@ -87,11 +87,11 @@ def _verdicts(raw: str, key: str, n: int, labels: tuple[str, ...]) -> dict[int, 
     return out if len(out) == n else None
 
 
-def _ask(s: Settings, system: str, user: str, key: str, n: int, labels) -> tuple[dict | None, str]:
+async def _aask(s: Settings, system: str, user: str, key: str, n: int, labels) -> tuple[dict | None, str]:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     raw = ""
     for attempt in range(2):
-        raw, _ = llm.complete(s, s.judge_model, messages, max_tokens=120 + 70 * n)
+        raw, _ = await llm.acomplete(s, s.judge_model, messages, max_tokens=120 + 70 * n)
         verdicts = _verdicts(raw, key, n, labels)
         if verdicts is not None:
             return verdicts, raw
@@ -102,11 +102,19 @@ def _ask(s: Settings, system: str, user: str, key: str, n: int, labels) -> tuple
     return None, raw
 
 
-def judge_nuggets(s: Settings, question: str, answer: str, nuggets: list[str]) -> dict:
+def _ask(s: Settings, system: str, user: str, key: str, n: int, labels) -> tuple[dict | None, str]:
+    return llm.run_sync(_aask(s, system, user, key, n, labels))
+
+
+async def ajudge_nuggets(s: Settings, question: str, answer: str, nuggets: list[str]) -> dict:
     listing = "\n".join(f"{i}. {t}" for i, t in enumerate(nuggets, 1))
     user = NUGGET_USER.format(question=question[:3000], answer=answer or "(empty)", nuggets=listing)
-    verdicts, raw = _ask(s, NUGGET_SYSTEM, user, "nugget", len(nuggets), NUGGET_LABELS)
+    verdicts, raw = await _aask(s, NUGGET_SYSTEM, user, "nugget", len(nuggets), NUGGET_LABELS)
     return {"verdicts": verdicts, "raw": raw if verdicts is None else ""}
+
+
+def judge_nuggets(s: Settings, question: str, answer: str, nuggets: list[str]) -> dict:
+    return llm.run_sync(ajudge_nuggets(s, question, answer, nuggets))
 
 
 # ---------------------------------------------------------------- statement units
@@ -149,7 +157,7 @@ def split_units(answer: str) -> list[dict]:
     return units
 
 
-def judge_citations(s: Settings, answer: str, sources: list[dict]) -> dict:
+async def ajudge_citations(s: Settings, answer: str, sources: list[dict]) -> dict:
     """Judge every cited statement against the text of the sources it cites."""
     units = split_units(answer)
     cited = [u for u in units if u["markers"]]
@@ -168,10 +176,14 @@ def judge_citations(s: Settings, answer: str, sources: list[dict]) -> dict:
     listing = "\n".join(
         f"{i}. (cites {', '.join(f'[{n}]' for n in u['markers'])}) {u['text']}" for i, u in enumerate(cited, 1)
     )
-    verdicts, raw = _ask(
+    verdicts, raw = await _aask(
         s, CITATION_SYSTEM, CITATION_USER.format(sources=src_text, statements=listing),
         "statement", len(cited), CITATION_LABELS,
     )
     result["verdicts"] = verdicts
     result["raw"] = raw if verdicts is None else ""
     return result
+
+
+def judge_citations(s: Settings, answer: str, sources: list[dict]) -> dict:
+    return llm.run_sync(ajudge_citations(s, answer, sources))

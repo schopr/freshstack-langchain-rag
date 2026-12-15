@@ -197,14 +197,18 @@ def build_messages(
     ]
 
 
-def run_gate(s: Settings, question: str, sources: list[dict]) -> tuple[dict, float]:
+async def arun_gate(s: Settings, question: str, sources: list[dict]) -> tuple[dict, float]:
     """Answerability gate: a separate call that decides answer / clarify / insufficient."""
     messages = [
         {"role": "system", "content": GATE_PROMPT},
         {"role": "user", "content": f"Sources:\n\n{format_sources(sources)}\n\nQuestion:\n{question}"},
     ]
-    raw, info = llm.complete(s, s.gen_model, messages, max_tokens=200)
+    raw, info = await llm.acomplete(s, s.gen_model, messages, max_tokens=200)
     return {**parse_gate(raw), "raw": raw}, info["latency_s"]
+
+
+def run_gate(s: Settings, question: str, sources: list[dict]) -> tuple[dict, float]:
+    return llm.run_sync(arun_gate(s, question, sources))
 
 
 def gate_refusal(gate: dict) -> tuple[str, str]:
@@ -217,7 +221,7 @@ def gate_refusal(gate: dict) -> tuple[str, str]:
     ).strip()
 
 
-def generate_answer(
+async def agenerate_answer(
     s: Settings,
     question: str,
     sources: list[dict],
@@ -234,7 +238,7 @@ def generate_answer(
     guard: dict = {}
     if s.guard_gate:
         if gate is None:
-            gate, timings["gate_s"] = run_gate(s, question, sources)
+            gate, timings["gate_s"] = await arun_gate(s, question, sources)
         guard["gate"] = {k: gate[k] for k in ("decision", "missing_information", "reason", "valid")}
         if gate["decision"] != "answer":
             status, text = gate_refusal(gate)
@@ -242,7 +246,7 @@ def generate_answer(
             return Answer(question, status, text, sources, {}, timings=timings, hyde=hyde, guard=guard)
 
     messages = build_messages(question, sources, s.guard_untrusted, s.version_note)
-    raw, info = llm.complete(s, s.gen_model, messages, max_tokens=s.max_answer_tokens)
+    raw, info = await llm.acomplete(s, s.gen_model, messages, max_tokens=s.max_answer_tokens)
     status, body, valid, invalid = parse_reply(raw, len(sources))
     timings["generation_s"] = info["latency_s"]
 
@@ -254,7 +258,7 @@ def generate_answer(
                 {"role": "assistant", "content": raw},
                 {"role": "user", "content": REPAIR_PROMPT.format(reason=reason, k=len(sources))},
             ]
-            raw2, info2 = llm.complete(s, s.gen_model, repair, max_tokens=s.max_answer_tokens)
+            raw2, info2 = await llm.acomplete(s, s.gen_model, repair, max_tokens=s.max_answer_tokens)
             timings["repair_s"] = info2["latency_s"]
             status, body, valid, invalid = parse_reply(raw2, len(sources))
             raw = raw + "\n\n--- repair ---\n" + raw2
@@ -282,7 +286,19 @@ def generate_answer(
     )
 
 
-def answer_question(
+def generate_answer(
+    s: Settings,
+    question: str,
+    sources: list[dict],
+    timings: dict | None = None,
+    hyde: str = "",
+    gate: dict | None = None,
+) -> Answer:
+    """Synchronous wrapper around `agenerate_answer` (same arguments, same result)."""
+    return llm.run_sync(agenerate_answer(s, question, sources, timings, hyde, gate))
+
+
+async def aanswer_question(
     s: Settings,
     retriever: Retriever,
     question: str,
@@ -292,12 +308,23 @@ def answer_question(
     mode = mode or s.default_mode
     t0 = time.perf_counter()
     if retrieval is None:
-        retrieval = retriever.search(question, mode=mode)
+        retrieval = await retriever.asearch(question, mode=mode)
     docs = [retriever.idx.docs[i] for i in retrieval.ranked[: s.context_k]]
     sources = build_sources(docs, question, s.chunk_chars)
-    ans = generate_answer(s, question, sources, timings=retrieval.timings, hyde=retrieval.hyde)
+    ans = await agenerate_answer(s, question, sources, timings=retrieval.timings, hyde=retrieval.hyde)
     ans.timings["total_s"] = round(time.perf_counter() - t0, 3)
     return ans
+
+
+def answer_question(
+    s: Settings,
+    retriever: Retriever,
+    question: str,
+    mode: str | None = None,
+    retrieval: Retrieval | None = None,
+) -> Answer:
+    """Synchronous wrapper around `aanswer_question`."""
+    return llm.run_sync(aanswer_question(s, retriever, question, mode, retrieval))
 
 
 STATUS_TEXT = {

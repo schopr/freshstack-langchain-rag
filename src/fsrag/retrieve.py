@@ -94,15 +94,15 @@ class Retriever:
         doc = self.idx.docs[pos]
         return f"{doc.path}\n{best_window(doc.text, question, self.s.chunk_chars)}"
 
-    def rerank(self, question: str, positions: list[int]) -> tuple[list[int], dict]:
+    async def arerank(self, question: str, positions: list[int]) -> tuple[list[int], dict]:
         """Reorder `positions` by reranker score. Returns (order, info)."""
         ids = [self.idx.docs[i].doc_id for i in positions]
         key = hashlib.sha1(json.dumps([self.s.rerank_model, self.s.chunk_chars, question, ids]).encode()).hexdigest()
         hit = self.rerank_cache.get(key)
         if hit is None:
             t0 = time.perf_counter()
-            scores = llm.rerank(self.s, _clip(question), [self.rerank_text(question, i) for i in positions],
-                                instruction=RERANK_INSTRUCT)
+            scores = await llm.arerank(self.s, _clip(question), [self.rerank_text(question, i) for i in positions],
+                                       instruction=RERANK_INSTRUCT)
             hit = {"key": key, "scores": scores, "latency_s": round(time.perf_counter() - t0, 3)}
             if self.rerank_cache_path is not None:
                 self.rerank_cache[key] = hit
@@ -116,8 +116,11 @@ class Retriever:
         return [positions[j] for j in order], {"rerank_s": hit["latency_s"], "rerank_from_cache": cached,
                                                "scores": [hit["scores"][j] for j in order]}
 
-    def hyde(self, question: str) -> tuple[str, float]:
-        text, info = llm.complete(
+    def rerank(self, question: str, positions: list[int]) -> tuple[list[int], dict]:
+        return llm.run_sync(self.arerank(question, positions))
+
+    async def ahyde(self, question: str) -> tuple[str, float]:
+        text, info = await llm.acomplete(
             self.s,
             self.s.gen_model,
             [{"role": "user", "content": HYDE_PROMPT.format(question=_clip(question))}],
@@ -125,7 +128,14 @@ class Retriever:
         )
         return text, info["latency_s"]
 
+    def hyde(self, question: str) -> tuple[str, float]:
+        return llm.run_sync(self.ahyde(question))
+
     def search(self, question: str, mode: str = "hybrid_hyde", hyde_text: str | None = None) -> Retrieval:
+        """Synchronous wrapper around `asearch`."""
+        return llm.run_sync(self.asearch(question, mode, hyde_text))
+
+    async def asearch(self, question: str, mode: str = "hybrid_hyde", hyde_text: str | None = None) -> Retrieval:
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         use_rerank = mode.endswith("_rerank")
@@ -142,11 +152,11 @@ class Retriever:
             vecs_in = [QUERY_INSTRUCT + _clip(question)]
             if mode == "hybrid_hyde":
                 if hyde_text is None:
-                    hyde_text, out.timings["hyde_gen_s"] = self.hyde(question)
+                    hyde_text, out.timings["hyde_gen_s"] = await self.ahyde(question)
                 out.hyde = hyde_text
                 # The hypothetical answer is embedded as a document, not as a query.
                 vecs_in.append(hyde_text)
-            vecs = llm.embed(self.s, vecs_in)
+            vecs = await llm.aembed(self.s, vecs_in)
             scores["dense"] = dict(self.idx.dense_search(vecs[0], n))
             out.lists["dense"] = list(scores["dense"])
             if mode == "hybrid_hyde":
@@ -164,7 +174,7 @@ class Retriever:
             raise ValueError(f"FUSION must be 'rrf' or 'convex', not {self.s.fusion!r}")
         if use_rerank:
             top = self.s.rerank_top
-            reordered, info = self.rerank(question, out.ranked[:top])
+            reordered, info = await self.arerank(question, out.ranked[:top])
             out.lists["fused"] = out.ranked
             out.ranked = reordered + out.ranked[top:]
             out.rerank_scores = info.pop("scores")

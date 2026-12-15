@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -34,6 +34,10 @@ class Settings:
         default_factory=lambda: _env("LLM_API_BASE", "http://host.docker.internal:8080/v1")
     )
     api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", "local"))
+    # Optional separate endpoint for the generator (and HyDE/gate/repair), so a hosted model can be
+    # tested while embeddings and reranking stay on the local server. Empty = use api_base/api_key.
+    gen_api_base: str = field(default_factory=lambda: _env("GEN_API_BASE", ""))
+    gen_api_key: str = field(default_factory=lambda: _env("GEN_API_KEY", ""))
     timeout: float = field(default_factory=lambda: float(_env("LLM_TIMEOUT", "600")))
 
     # Retrieval and generation
@@ -77,3 +81,46 @@ class Settings:
 
 def settings() -> Settings:
     return Settings()
+
+
+# ---- command-line overrides of the environment (models and API) -------------------------------------
+
+def add_model_args(parser) -> None:
+    """Options that override the environment / .env for one command, so other models can be tested."""
+    g = parser.add_argument_group("models and API (override the environment for this run)")
+    g.add_argument("--gen-model", help="LiteLLM model string for generation, HyDE, gate and repair")
+    g.add_argument("--judge-model", help="LiteLLM model string for the judge")
+    g.add_argument("--embed-model", help="embedding model (must match the built index, see ingest)")
+    g.add_argument("--rerank-model", help="reranker model")
+    g.add_argument("--api-base", help="base URL for all models (OpenAI-compatible server)")
+    g.add_argument("--api-key-env", metavar="VAR", help="name of the environment variable holding the API key")
+    g.add_argument("--gen-api-base", help="base URL for the generator only (embeddings/rerank keep --api-base)")
+    g.add_argument("--gen-api-key-env", metavar="VAR", help="environment variable with the generator's API key")
+    g.add_argument("--data-dir", type=Path, help="folder with the indexes and caches")
+    g.add_argument("--results-dir", type=Path, help="folder for run files and reports")
+
+
+def _key_from_env(var: str) -> str:
+    value = os.environ.get(var, "").strip()
+    if not value:
+        raise SystemExit(f"environment variable {var} is not set or is empty")
+    return value
+
+
+def settings_from_args(args) -> Settings:
+    """`settings()` plus whatever the model/API options on the command line override.
+
+    Keys are read from environment variables by name, so they never appear on the command line.
+    """
+    over: dict = {}
+    for name in ("gen_model", "judge_model", "embed_model", "rerank_model", "api_base", "gen_api_base",
+                 "data_dir", "results_dir"):
+        value = getattr(args, name, None)
+        if value:
+            over[name] = value
+    if getattr(args, "api_key_env", None):
+        over["api_key"] = _key_from_env(args.api_key_env)
+    if getattr(args, "gen_api_key_env", None):
+        over["gen_api_key"] = _key_from_env(args.gen_api_key_env)
+    return replace(Settings(), **over)
+

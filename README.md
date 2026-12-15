@@ -45,6 +45,18 @@ the list of retrieved chunks and `/quit` exits.
 depend on host machine. To use Ollama, llama.cpp, vLLM or a hosted API instead, 
 change `GEN_MODEL`,`JUDGE_MODEL`, `EMBED_MODEL` and `LLM_API_BASE` in `.env` (a new embedding model needs `ingest --rebuild-embeddings`).
 
+**Testing other models and APIs from the command line.** Every command (`ask`, `chat`, `ingest`,
+`eval-retrieval`, `eval-answers`, `eval-oos`) accepts overrides for one run, so `.env` stays as it is:
+`--gen-model`, `--judge-model`, `--embed-model`, `--rerank-model`, `--api-base`, `--api-key-env VAR`,
+`--gen-api-base`, `--gen-api-key-env VAR`, `--data-dir`, `--results-dir`
+
+```bash
+export OPENAI_API_KEY=...        # your key, set in the shell
+docker compose run --rm -e OPENAI_API_KEY app eval-answers --split dev --tag gpt4o-mini --generate-only \
+  --gen-model openai/gpt-4o-mini --gen-api-base https://api.openai.com/v1 --gen-api-key-env OPENAI_API_KEY \
+  --concurrency 8
+```
+
 
 ## Reproduce
 

@@ -1,17 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import time
 from pathlib import Path
 from statistics import mean
 
-from ..config import Settings, settings
+from ..config import Settings, add_model_args, settings_from_args
 from ..data import load_corpus, load_out_of_scope, queries_for
-from ..generate import ABSTAIN_STATUSES, PROMPT_VERSION, answer_question, find_markers
+from ..generate import ABSTAIN_STATUSES, PROMPT_VERSION, aanswer_question, answer_question, find_markers
 from ..index import Indexes
 from ..retrieve import MODES, Retrieval, Retriever
-from .judge import judge_citations, judge_nuggets
+from .judge import ajudge_citations, ajudge_nuggets
 from .metrics import paired_diff, query_metrics, summarize
 
 STATUS_KEYS = ("SUFFICIENT", "PARTIAL", "INSUFFICIENT", "CLARIFY", "UNVERIFIED", "UNKNOWN")
@@ -95,6 +96,14 @@ class HydeCache:
             _append(self.path, self.items[k])
         return self.items[k]["text"]
 
+    async def aget(self, retriever: Retriever, question: str) -> str:
+        k = self.key(question)
+        if k not in self.items:
+            text, latency = await retriever.ahyde(question)
+            self.items[k] = {"key": k, "text": text, "latency_s": latency}
+            _append(self.path, self.items[k])
+        return self.items[k]["text"]
+
     def latency(self, question: str) -> float:
         return float(self.items.get(self.key(question), {}).get("latency_s") or 0.0)
 
@@ -109,10 +118,15 @@ def _retrieve(retriever: Retriever, cache: HydeCache, question: str, mode: str) 
     return retriever.search(question, mode=mode, hyde_text=hyde)
 
 
+async def _aretrieve(retriever: Retriever, cache: HydeCache, question: str, mode: str) -> Retrieval:
+    hyde = await cache.aget(retriever, question) if "hyde" in mode else None
+    return await retriever.asearch(question, mode=mode, hyde_text=hyde)
+
+
 # ---------------------------------------------------------------- retrieval
 
 def eval_retrieval(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     retriever = _setup(s)
     cache = HydeCache(s)
     queries = queries_for(s, args.split, args.limit)
@@ -180,7 +194,13 @@ def _run_paths(s: Settings, split: str, tag: str) -> tuple[Path, Path]:
     return base / f"answers_{split}_{tag}.jsonl", base / f"judged_{split}_{tag}.jsonl"
 
 
-def generate_answers(s: Settings, queries, path: Path, mode: str) -> None:
+async def agenerate_answers(s: Settings, queries, path: Path, mode: str, concurrency: int = 1) -> None:
+    """Generate answers for every query not yet in `path`, `concurrency` questions at a time.
+
+    Each question runs retrieval (HyDE, embedding, optional rerank) and generation (optional gate and
+    repair) as awaited model calls. concurrency=1 is the original sequential behaviour and order; with
+    more, records are appended as questions finish, so the file order can differ (resume uses query ids).
+    """
     check_run_meta(path, fingerprint(s, mode))
     done = {r["query_id"] for r in _jsonl(path)}
     todo = [q for q in queries if q.query_id not in done]
@@ -189,49 +209,75 @@ def generate_answers(s: Settings, queries, path: Path, mode: str) -> None:
     retriever = _setup(s)
     cache = HydeCache(s)
     t_start = time.time()
-    for i, q in enumerate(todo, 1):
-        t0 = time.perf_counter()
-        hyde_cached = "hyde" in mode and cache.key(q.question) in cache.items
-        retrieval = _retrieve(retriever, cache, q.question, mode)
-        hyde_s = cache.latency(q.question) if "hyde" in mode else 0.0
-        try:
-            ans = answer_question(s, retriever, q.question, mode=mode, retrieval=retrieval)
-        except Exception as exc:  # record failures instead of stopping a long run
-            _append(path, {"query_id": q.query_id, "error": f"{type(exc).__name__}: {exc}"})
-            print(f"  [{i}/{len(todo)}] {q.query_id} ERROR {exc}", flush=True)
-            continue
-        rec = ans.to_dict()
-        rec["timings"]["hyde_gen_s"] = round(hyde_s, 3)
-        # Wall time a user would wait. Cached HyDE texts and rerank scores add their originally
-        # measured latency.
-        elapsed = time.perf_counter() - t0
-        rerank_cached = retrieval.timings.get("rerank_from_cache", False)
-        rerank_s = retrieval.timings.get("rerank_s", 0.0) if rerank_cached else 0.0
-        rec["timings"]["end_to_end_s"] = round(elapsed + (hyde_s if hyde_cached else 0.0) + rerank_s, 3)
-        rec["timings"]["hyde_from_cache"] = hyde_cached
-        rec["context_doc_ids"] = [x["doc_id"] for x in ans.sources]
-        _append(path, {"query_id": q.query_id, "mode": mode, "prompt_version": PROMPT_VERSION, **rec})
-        eta = (time.time() - t_start) / i * (len(todo) - i) / 60
-        print(f"  [{i}/{len(todo)}] {q.query_id} {ans.status} {ans.timings['generation_s']:.0f}s "
-              f"(~{eta:.0f} min left)", flush=True)
+    sem = asyncio.Semaphore(max(1, concurrency))
+    finished = 0
+
+    async def one(q) -> None:
+        nonlocal finished
+        async with sem:
+            t0 = time.perf_counter()
+            try:
+                hyde_cached = "hyde" in mode and cache.key(q.question) in cache.items
+                retrieval = await _aretrieve(retriever, cache, q.question, mode)
+                hyde_s = cache.latency(q.question) if "hyde" in mode else 0.0
+                ans = await aanswer_question(s, retriever, q.question, mode=mode, retrieval=retrieval)
+            except Exception as exc:  # record failures instead of stopping a long run
+                finished += 1
+                _append(path, {"query_id": q.query_id, "error": f"{type(exc).__name__}: {exc}"})
+                print(f"  [{finished}/{len(todo)}] {q.query_id} ERROR {exc}", flush=True)
+                return
+            rec = ans.to_dict()
+            rec["timings"]["hyde_gen_s"] = round(hyde_s, 3)
+            # Wall time a user would wait. Cached HyDE texts and rerank scores add their originally
+            # measured latency.
+            elapsed = time.perf_counter() - t0
+            rerank_cached = retrieval.timings.get("rerank_from_cache", False)
+            rerank_s = retrieval.timings.get("rerank_s", 0.0) if rerank_cached else 0.0
+            rec["timings"]["end_to_end_s"] = round(elapsed + (hyde_s if hyde_cached else 0.0) + rerank_s, 3)
+            rec["timings"]["hyde_from_cache"] = hyde_cached
+            rec["context_doc_ids"] = [x["doc_id"] for x in ans.sources]
+            _append(path, {"query_id": q.query_id, "mode": mode, "prompt_version": PROMPT_VERSION, **rec})
+            finished += 1
+            eta = (time.time() - t_start) / finished * (len(todo) - finished) / 60
+            print(f"  [{finished}/{len(todo)}] {q.query_id} {ans.status} {ans.timings['generation_s']:.0f}s "
+                  f"(~{eta:.0f} min left)", flush=True)
+
+    await asyncio.gather(*(one(q) for q in todo))
 
 
-def judge_answers(s: Settings, queries, ans_path: Path, judged_path: Path) -> None:
+def generate_answers(s: Settings, queries, path: Path, mode: str, concurrency: int = 1) -> None:
+    asyncio.run(agenerate_answers(s, queries, path, mode, concurrency))
+
+
+async def ajudge_answers(s: Settings, queries, ans_path: Path, judged_path: Path, concurrency: int = 1) -> None:
     by_id = {q.query_id: q for q in queries}
     done = {r["query_id"] for r in _jsonl(judged_path)}
     todo = [a for a in _jsonl(ans_path) if a["query_id"] not in done and "error" not in a]
-    for i, a in enumerate(todo, 1):
-        q = by_id[a["query_id"]]
-        t0 = time.perf_counter()
-        nug = judge_nuggets(s, q.question, a["text"], [n["text"] for n in q.nuggets])
-        cit = judge_citations(s, a["text"], a["sources"])
-        _append(judged_path, {
-            "query_id": a["query_id"],
-            "nuggets": nug,
-            "citations": cit,
-            "judge_s": round(time.perf_counter() - t0, 2),
-        })
-        print(f"  judged [{i}/{len(todo)}] {a['query_id']} ({time.perf_counter() - t0:.0f}s)", flush=True)
+    sem = asyncio.Semaphore(max(1, concurrency))
+    finished = 0
+
+    async def one(a: dict) -> None:
+        nonlocal finished
+        async with sem:
+            q = by_id[a["query_id"]]
+            t0 = time.perf_counter()
+            nug, cit = await asyncio.gather(
+                ajudge_nuggets(s, q.question, a["text"], [n["text"] for n in q.nuggets]),
+                ajudge_citations(s, a["text"], a["sources"]))
+            _append(judged_path, {
+                "query_id": a["query_id"],
+                "nuggets": nug,
+                "citations": cit,
+                "judge_s": round(time.perf_counter() - t0, 2),
+            })
+            finished += 1
+            print(f"  judged [{finished}/{len(todo)}] {a['query_id']} ({time.perf_counter() - t0:.0f}s)", flush=True)
+
+    await asyncio.gather(*(one(a) for a in todo))
+
+
+def judge_answers(s: Settings, queries, ans_path: Path, judged_path: Path, concurrency: int = 1) -> None:
+    asyncio.run(ajudge_answers(s, queries, ans_path, judged_path, concurrency))
 
 
 def score_answers(s: Settings, queries, ans_path: Path, judged_path: Path) -> tuple[dict, list[dict]]:
@@ -347,16 +393,16 @@ def _aggregate(rows: list[dict]) -> dict:
 
 
 def eval_answers(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     mode = args.mode or s.default_mode
     queries = queries_for(s, args.split, args.limit)
     ans_path, judged_path = _run_paths(s, args.split, args.tag)
     if not args.judge_only:
         print(f"Generating {len(queries)} answers ({mode}) -> {ans_path}")
-        generate_answers(s, queries, ans_path, mode)
+        generate_answers(s, queries, ans_path, mode, args.concurrency)
     if not args.generate_only:
         print(f"Judging with {s.judge_model} -> {judged_path}")
-        judge_answers(s, queries, ans_path, judged_path)
+        judge_answers(s, queries, ans_path, judged_path, args.concurrency)
         summary, rows = score_answers(s, queries, ans_path, judged_path)
         summary.update({"split": args.split, "tag": args.tag, "mode": mode, "gen_model": s.gen_model,
                         "judge_model": s.judge_model, "context_k": s.context_k, "chunk_chars": s.chunk_chars})
@@ -367,7 +413,7 @@ def eval_answers(args) -> None:
 # ---------------------------------------------------------------- out of scope
 
 def eval_oos(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     mode = args.mode or s.default_mode
     items = load_out_of_scope(s)
     path = s.results_dir / "runs" / f"out_of_scope_{args.tag}.jsonl"
@@ -410,6 +456,7 @@ def add_commands(sub) -> None:
     p.add_argument("--split", choices=("dev", "test"), required=True)
     p.add_argument("--modes", nargs="+", choices=MODES, default=list(MODES))
     p.add_argument("--limit", type=int)
+    add_model_args(p)
     p.set_defaults(func=eval_retrieval)
 
     p = sub.add_parser("eval-answers", help="generate, judge and score answers on a split")
@@ -419,9 +466,13 @@ def add_commands(sub) -> None:
     p.add_argument("--limit", type=int)
     p.add_argument("--generate-only", action="store_true")
     p.add_argument("--judge-only", action="store_true")
+    p.add_argument("--concurrency", type=int, default=1,
+                   help="questions in flight at once (1 = sequential; raise it for a hosted API)")
+    add_model_args(p)
     p.set_defaults(func=eval_answers)
 
     p = sub.add_parser("eval-oos", help="abstention on out-of-scope questions")
     p.add_argument("--tag", default="main")
     p.add_argument("--mode", choices=MODES)
+    add_model_args(p)
     p.set_defaults(func=eval_oos)

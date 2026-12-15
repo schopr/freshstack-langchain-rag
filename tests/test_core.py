@@ -97,7 +97,10 @@ def test_rerank_reorders_only_the_top(monkeypatch):
     docs = [Doc(f"d{i}", f"text {i}", "") for i in range(5)]
     s = dataclasses.replace(Settings(), rerank_top=3)
     r = Retriever(s, SimpleNamespace(docs=docs))
-    monkeypatch.setattr(llm, "rerank", lambda s, q, texts, instruction=None: [0.1, 0.9, 0.5])
+    async def fake_rerank(s, q, texts, instruction=None):
+        return [0.1, 0.9, 0.5]
+
+    monkeypatch.setattr(llm, "arerank", fake_rerank)
     order, info = r.rerank("question", [0, 1, 2])
     assert order == [1, 2, 0] and info["scores"] == [0.9, 0.5, 0.1] and not info["rerank_from_cache"]
 
@@ -119,7 +122,10 @@ def test_search_uses_convex_fusion_only_when_set(monkeypatch):
         bm25_search=lambda q, k: [(0, 10.0), (1, 5.0), (2, 0.1)],
         dense_search=lambda v, k: [(2, 0.9), (1, 0.6), (3, 0.1)],
     )
-    monkeypatch.setattr(llm, "embed", lambda s, texts: [[0.0]] * len(texts))
+    async def fake_embed(s, texts, batch_size=64, concurrency=1):
+        return [[0.0]] * len(texts)
+
+    monkeypatch.setattr(llm, "aembed", fake_embed)
     rrf_order = Retriever(Settings(), idx).search("q", mode="hybrid").ranked
     assert rrf_order == rrf([[0, 1, 2], [2, 1, 3]])
     s = dataclasses.replace(Settings(), fusion="convex", fusion_alpha=0.5)

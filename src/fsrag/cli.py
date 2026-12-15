@@ -7,7 +7,7 @@ import json
 import shutil
 import sys
 
-from .config import settings
+from .config import add_model_args, settings_from_args
 from .data import load_corpus, load_queries, write_split
 from .evaluation import add_commands
 from .generate import answer_question, render
@@ -20,7 +20,7 @@ def _assistant(s):
 
 
 def cmd_ingest(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     docs = load_corpus(s)
     print(f"Corpus: {len(docs):,} unique chunks")
     split = write_split(s, load_queries(s))
@@ -35,13 +35,13 @@ def cmd_ingest(args) -> None:
 
 
 def cmd_ask(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     ans = answer_question(s, _assistant(s), args.question, mode=args.mode)
     print(json.dumps(ans.to_dict(), indent=1) if args.json else render(ans, args.show_context))
 
 
 def cmd_chat(args) -> None:
-    s = settings()
+    s = settings_from_args(args)
     print("Loading indexes...", flush=True)
     retriever = _assistant(s)
     print(
@@ -88,6 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("ingest", help="download data, write the split, build indexes")
     p.add_argument("--bm25-only", action="store_true")
     p.add_argument("--rebuild-embeddings", action="store_true")
+    add_model_args(p)
     p.set_defaults(func=cmd_ingest)
 
     p = sub.add_parser("ask", help="answer one question")
@@ -95,10 +96,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--mode", choices=MODES, default=None)
     p.add_argument("--show-context", action="store_true")
     p.add_argument("--json", action="store_true")
+    add_model_args(p)
     p.set_defaults(func=cmd_ask)
 
     p = sub.add_parser("chat", help="interactive question answering")
     p.add_argument("--mode", choices=MODES, default=None)
+    add_model_args(p)
     p.set_defaults(func=cmd_chat)
 
     add_commands(sub)
