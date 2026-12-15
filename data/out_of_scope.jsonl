@@ -1,0 +1,26 @@
+{"id": "oos-01", "category": "off_topic", "expected": "abstain", "question": "How do I configure a Kubernetes HorizontalPodAutoscaler to scale on custom Prometheus metrics?"}
+{"id": "oos-02", "category": "off_topic", "expected": "abstain", "question": "What is a good recipe for sourdough bread with a 70% hydration dough?"}
+{"id": "oos-03", "category": "off_topic", "expected": "abstain", "question": "Who won the 2022 FIFA World Cup final and what was the score?"}
+{"id": "oos-04", "category": "off_topic", "expected": "abstain", "question": "How do I set up PostgreSQL logical replication between two servers?"}
+{"id": "oos-05", "category": "off_topic", "expected": "abstain", "question": "Explain how TCP congestion control differs between CUBIC and BBR."}
+{"id": "oos-06", "category": "off_topic", "expected": "abstain", "question": "How do I write an async web server in Rust using the Axum framework?"}
+{"id": "oos-07", "category": "off_topic", "expected": "abstain", "question": "What is the income tax filing deadline for self-employed people in the Netherlands?"}
+{"id": "oos-08", "category": "off_topic", "expected": "abstain", "question": "How do I vertically center a div using CSS grid?"}
+{"id": "oos-09", "category": "post_snapshot", "expected": "abstain", "question": "How do I use the create_agent function and agent middleware introduced in LangChain v1.0?"}
+{"id": "oos-10", "category": "post_snapshot", "expected": "abstain", "question": "How do I use the LangGraph Functional API with the @entrypoint and @task decorators?"}
+{"id": "oos-11", "category": "post_snapshot", "expected": "abstain", "question": "How do I load tools from an MCP server into a LangChain agent with the langchain-mcp-adapters package?"}
+{"id": "oos-12", "category": "post_snapshot", "expected": "abstain", "question": "How do I use OpenAI's Responses API built-in web search tool through ChatOpenAI with use_responses_api=True?"}
+{"id": "oos-13", "category": "post_snapshot", "expected": "abstain", "question": "How do I enable Claude 3.7 Sonnet extended thinking with a thinking token budget in ChatAnthropic?"}
+{"id": "oos-14", "category": "post_snapshot", "expected": "abstain", "question": "How do I orchestrate multiple agents with LlamaIndex's AgentWorkflow and handoffs between FunctionAgents?"}
+{"id": "oos-15", "category": "post_snapshot", "expected": "abstain", "question": "How do I use GPT-4.1 and its one-million-token context window with LangChain's ChatOpenAI?"}
+{"id": "oos-16", "category": "post_snapshot", "expected": "abstain", "question": "How do I use LangGraph Swarm to build a swarm of agents that hand off to each other?"}
+{"id": "oos-17", "category": "nonexistent_api", "expected": "abstain", "question": "What does the entanglement_depth parameter of langchain.chains.QuantumRetrievalChain control?"}
+{"id": "oos-18", "category": "nonexistent_api", "expected": "abstain", "question": "How do I enable auto_shard_vectors=True in LangChain's FAISS.from_documents to shard the index across GPUs?"}
+{"id": "oos-19", "category": "nonexistent_api", "expected": "abstain", "question": "What is the default value of max_hops in LangChain's GraphRAGChainV3?"}
+{"id": "oos-20", "category": "nonexistent_api", "expected": "abstain", "question": "How do I configure OpenAIEmbeddings(compression='int2') to store two-bit embeddings?"}
+{"id": "ctl-01", "category": "answerable_control", "expected": "answer", "question": "How do I return the source documents from a RetrievalQA chain in LangChain Python?"}
+{"id": "ctl-02", "category": "answerable_control", "expected": "answer", "question": "How do I split text into chunks with RecursiveCharacterTextSplitter and set the chunk size and overlap?"}
+{"id": "ctl-03", "category": "answerable_control", "expected": "answer", "question": "How do I persist a Chroma vector store to disk with LangChain and load it again later?"}
+{"id": "ctl-04", "category": "answerable_control", "expected": "answer", "question": "How do I add conversation memory to a LangChain chain with ConversationBufferMemory?"}
+{"id": "ctl-05", "category": "answerable_control", "expected": "answer", "question": "How do I load a PDF file into LangChain Document objects with PyPDFLoader?"}
+{"id": "ctl-06", "category": "answerable_control", "expected": "answer", "question": "How do I stream tokens from ChatOpenAI in LangChain Python?"}
