@@ -1,15 +1,16 @@
 """Offline tests for the guardrail logic."""
 
+import importlib.util
+
 import numpy as np
 
 from fsrag.data import Doc
-from fsrag.evaluation.ranking_experiments import (
-    apply_mmr,
-    apply_prior,
-    file_kind,
-    identifier_presence,
-    question_identifiers,
-)
+import pytest
+
+needs_ranking = pytest.mark.skipif(
+    importlib.util.find_spec("fsrag.evaluation.ranking_experiments") is None,
+    reason="optional module ranking_experiments is not in this checkout")
+
 from fsrag.guardrails import parse_gate, source_overlap, validate_cite_or_abstain
 
 
@@ -46,7 +47,9 @@ def test_source_overlap():
     assert source_overlap("Too short [1].", src) is None
 
 
+@needs_ranking
 def test_identifier_shapes_and_presence():
+    from fsrag.evaluation.ranking_experiments import identifier_presence, question_identifiers
     ids = question_identifiers("Why does ConversationalRetrievalChain.from_llm ignore return_source_documents in the chain?")
     assert "ConversationalRetrievalChain.from_llm" in ids and "return_source_documents" in ids
     assert "chain" not in ids and "Why" not in ids
@@ -55,7 +58,9 @@ def test_identifier_shapes_and_presence():
     assert identifier_presence([], ctx) is None
 
 
+@needs_ranking
 def test_file_kind_and_prior():
+    from fsrag.evaluation.ranking_experiments import apply_prior, file_kind
     assert file_kind("langchain/docs/docs/how_to/x.mdx_0_100") == "docs"
     assert file_kind("langchain/libs/core/tests/unit_tests/test_x.py_0_10") == "test"
     assert file_kind("langchain/libs/core/langchain_core/x.py_5_9") == "code"
@@ -64,7 +69,9 @@ def test_file_kind_and_prior():
     assert apply_prior([0, 1], docs, {"test": 0.5, "docs": 1.5}, beta=0.0) == [0, 1]
 
 
+@needs_ranking
 def test_mmr_demotes_same_file_duplicate():
+    from fsrag.evaluation.ranking_experiments import apply_mmr
     docs = [Doc("f.py_0_1", "", ""), Doc("f.py_1_2", "", ""), Doc("g.py_0_1", "", "")]
     emb = np.eye(3, dtype=np.float32)
     assert apply_mmr([0, 1, 2], docs, emb, lam=1.0) == [0, 1, 2]
